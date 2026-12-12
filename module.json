@@ -25,6 +25,12 @@
         "id": "pf2e-toolbelt",
         "type": "module",
         "reason": "Enables Target Helper to show targeted damage application buttons directly on chat cards."
+      },
+      {
+        "id": "pf2e-awesome-variant-rules",
+        "type": "module",
+        "manifest": "https://raw.githubusercontent.com/joshuaelander/Pf2eAwesomeVariantRules/main/module.json",
+        "reason": "Integrates Dual Class character generation directly with the Dual Class sheet slot when enabled."
       }
     ]
   },
