@@ -14,6 +14,24 @@
 export const ROLL_RANDOM_CHARACTER_MACRO_NAME = "Roll for Random Character";
 export const ROLL_RANDOM_CHARACTER_MACRO_ICON = "icons/sundries/gaming/dice-runed-brown.webp";
 
+const VARIANT_RULES_MODULE_ID = "pf2e-awesome-variant-rules";
+
+/**
+ * Checks whether PF2e Awesome Variant Rules is active and its Dual Class variant rule is enabled.
+ */
+function isVariantRulesDualClassActive() {
+    if (!game.modules.get(VARIANT_RULES_MODULE_ID)?.active) return false;
+    const api = game.pf2eAwesomeVariantRules;
+    if (typeof api?.isDualClassEnabled === "function") {
+        return Boolean(api.isDualClassEnabled());
+    }
+    try {
+        return Boolean(game.settings.get(VARIANT_RULES_MODULE_ID, "dualClassEnabled"));
+    } catch {
+        return false;
+    }
+}
+
 export function handlePlayerCreateButton(message, html, data) {
     const btn = html.find(".create-random-pc-btn");
     if (!btn.length) return;
@@ -59,12 +77,22 @@ export function handlePlayerCreateButton(message, html, data) {
         setTimeout(async () => {
             const newActor = game.actors.get(result.actorId);
             if (newActor) {
+                const dualClassUuid = dataset.dualclassuuid || "";
+                const useVariantDualClass = Boolean(
+                    dualClassUuid &&
+                    isVariantRulesDualClassActive() &&
+                    typeof game.pf2eAwesomeVariantRules?.setSecondaryClass === "function"
+                );
 
                 // Fetch the items strictly on the player's client
-                const uuids = dataset.uuids ? dataset.uuids.split(",") : [];
+                const uuids = dataset.uuids ? dataset.uuids.split(",").filter(Boolean) : [];
+                // If Variant Rules Dual Class is not active, fallback to embedding the second class as before
+                if (dualClassUuid && !useVariantDualClass) {
+                    uuids.push(dualClassUuid);
+                }
+
                 const itemsToCreate = [];
                 for (const uuid of uuids) {
-                    if (!uuid) continue;
                     const item = await fromUuid(uuid);
                     if (item) itemsToCreate.push(item.toObject());
                 }
@@ -73,6 +101,18 @@ export function handlePlayerCreateButton(message, html, data) {
                 // the PF2e system will correctly route all ChoiceSet dialogs to the player!
                 if (itemsToCreate.length > 0) {
                     await newActor.createEmbeddedDocuments("Item", itemsToCreate);
+                }
+
+                // If PF2e Awesome Variant Rules Dual Class is enabled, assign the second class
+                // into its dedicated Dual Class field after the primary class is embedded.
+                if (useVariantDualClass) {
+                    const applied = await game.pf2eAwesomeVariantRules.setSecondaryClass(newActor, dualClassUuid);
+                    if (!applied) {
+                        const fallbackClass = await fromUuid(dualClassUuid);
+                        if (fallbackClass) {
+                            await newActor.createEmbeddedDocuments("Item", [fallbackClass.toObject()]);
+                        }
+                    }
                 }
 
                 newActor.sheet.render(true);
@@ -86,7 +126,7 @@ export async function createCharacter() {
     const options = await promptOptions();
     if (!options) return;
 
-    const results = { uuids: [], summary: { level: options.level } };
+    const results = { uuids: [], dualClassUuid: null, summary: { level: options.level } };
 
     const announce = async (title, content) => {
         await ChatMessage.create({
@@ -170,7 +210,7 @@ export async function createCharacter() {
             if (!await checkPrompt("Next: Rolling for Dual Class")) return;
             const class2 = await getRandomDocWith3DDice("pf2e.classes", (i) => i._id !== class1?._id, "Dual Class");
             if (class2) {
-                results.uuids.push(class2.uuid);
+                results.dualClassUuid = class2.uuid;
                 results.summary.dualClass = class2.name;
                 await announce("Dual Class Revealed", class2.name);
             }
@@ -270,6 +310,11 @@ export async function createCharacter() {
 }
 
 async function promptOptions() {
+    const dualClassVariantActive = isVariantRulesDualClassActive();
+    const dualClassNoteHtml = dualClassVariantActive
+        ? `<p class="notes">PF2e Awesome Variant Rules (Dual Class) is enabled — the second class will be placed in the Dual Class sheet slot.</p>`
+        : "";
+
     return new Promise((resolve) => {
         const dialogContent = `
             <form>
@@ -294,6 +339,7 @@ async function promptOptions() {
                 <div class="form-group">
                     <label>Roll Dual Class</label>
                     <input type="checkbox" id="rand-dual" />
+                    ${dualClassNoteHtml}
                 </div>
                 <div class="form-group">
                     <label>Roll Background</label>
@@ -405,7 +451,7 @@ async function postSummary(results) {
         ${summaryHtml}
         <hr>
         <p>Click below to automatically create a character with these settings applied.</p>
-        <button class="create-random-pc-btn" data-rollid="${rollId}" data-level="${s.level}" data-uuids="${results.uuids.join(',')}" data-actorname="${results.actorName}" data-stats='${statsDataset}'>
+        <button class="create-random-pc-btn" data-rollid="${rollId}" data-level="${s.level}" data-uuids="${results.uuids.join(',')}" data-dualclassuuid="${results.dualClassUuid || ''}" data-actorname="${results.actorName}" data-stats='${statsDataset}'>
             <i class="fas fa-user-plus"></i> Create Level ${s.level} ${results.actorName}
         </button>
     `;

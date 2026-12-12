@@ -145,6 +145,13 @@ import {
     applyHuntPreyIndicatorAsGM
 } from "./combat/hunt-prey.js";
 
+import {
+    executeTreatWoundsOrBattleMedicine,
+    TREAT_WOUNDS_MACRO_NAME,
+    TREAT_WOUNDS_MACRO_ICON,
+    applyMedicineImmunityAsGM
+} from "./skill-actions/treat-wounds-battle-medicine.js";
+
 // --- THE DESIRED MACRO STATE ---
 const DESIRED_MACROS = [
     // General / Utility Macros (Root folder)
@@ -175,7 +182,10 @@ const DESIRED_MACROS = [
     // Crafting Subfolder
     { name: AUTO_UPGRADE_FORMULAS_MACRO_NAME, icon: AUTO_UPGRADE_FORMULAS_MACRO_ICON, command: `game.pf2eAwesomePlayerMacros.executeAutoUpgradeFormulas();`, category: "Crafting" },
     { name: BUY_FORMULAS_MACRO_NAME, icon: BUY_FORMULAS_MACRO_ICON, command: `game.pf2eAwesomePlayerMacros.executeBuyFormulas();`, category: "Crafting" },
-    { name: EASY_QUICK_ALCHEMY_MACRO_NAME, icon: EASY_QUICK_ALCHEMY_MACRO_ICON, command: `game.pf2eAwesomePlayerMacros.executeEasyQuickAlchemy();`, category: "Crafting" }
+    { name: EASY_QUICK_ALCHEMY_MACRO_NAME, icon: EASY_QUICK_ALCHEMY_MACRO_ICON, command: `game.pf2eAwesomePlayerMacros.executeEasyQuickAlchemy();`, category: "Crafting" },
+
+    // Skill Actions Subfolder
+    { name: TREAT_WOUNDS_MACRO_NAME, icon: TREAT_WOUNDS_MACRO_ICON, command: `game.pf2eAwesomePlayerMacros.executeTreatWoundsOrBattleMedicine();`, category: "Skill Actions" }
 ];
 
 // --- HELPER FUNCTIONS --- //
@@ -242,15 +252,17 @@ async function syncMacros() {
     const rkFolder = await getOrCreateFolder("Recall Knowledge", 'Macro', rootFolder.id, "#1976d2");
     const combatFolder = await getOrCreateFolder("Combat", 'Macro', rootFolder.id, "#b71c1c");
     const craftingFolder = await getOrCreateFolder("Crafting", 'Macro', rootFolder.id, "#2e7d32");
+    const skillActionsFolder = await getOrCreateFolder("Skill Actions", 'Macro', rootFolder.id, "#00796b");
 
     const categoryFolders = {
         "Recall Knowledge": rkFolder,
         "Combat": combatFolder,
-        "Crafting": craftingFolder
+        "Crafting": craftingFolder,
+        "Skill Actions": skillActionsFolder
     };
 
     const desiredNames = DESIRED_MACROS.map(m => m.name);
-    const moduleFolderIds = [rootFolder?.id, rkFolder?.id, combatFolder?.id, craftingFolder?.id].filter(Boolean);
+    const moduleFolderIds = [rootFolder?.id, rkFolder?.id, combatFolder?.id, craftingFolder?.id, skillActionsFolder?.id].filter(Boolean);
 
     // Identify module macros: by module flag, or by name matching a desired macro in our folders/root
     const existingMacros = game.macros.filter(m => {
@@ -468,6 +480,7 @@ Hooks.once('ready', async () => {
     game.pf2eAwesomePlayerMacros.executeBuyFormulas = executeBuyFormulas;
     game.pf2eAwesomePlayerMacros.executeEasyQuickAlchemy = executeEasyQuickAlchemy;
     game.pf2eAwesomePlayerMacros.executeHuntPrey = executeHuntPrey;
+    game.pf2eAwesomePlayerMacros.executeTreatWoundsOrBattleMedicine = executeTreatWoundsOrBattleMedicine;
 
     // --- SOCKETLIB SETUP --- //
     if (game.modules.get("socketlib")?.active) {
@@ -566,6 +579,9 @@ Hooks.once('ready', async () => {
 
         // 9. Hunt Prey Target Indicator Socket
         playerModuleSocket.register("applyHuntPreyIndicator", applyHuntPreyIndicatorAsGM);
+
+        // 10. Treat Wounds / Battle Medicine Immunity Socket
+        playerModuleSocket.register("applyMedicineImmunity", applyMedicineImmunityAsGM);
 
     } else {
         console.warn("PF2e Awesome Macros For Players | Socketlib is not active. Some automations will not function.");
@@ -671,6 +687,16 @@ Hooks.once('ready', async () => {
             }
             console.error("PF2e Awesome Macros For Players | Error applying Hunt Prey indicator as GM:", error);
             return { success: false, error: "socket_error" };
+        }
+    };
+
+    game.pf2eAwesomePlayerMacros.applyMedicineImmunity = async (targetActorUuid, immunityData) => {
+        if (!playerModuleSocket) return false;
+        try {
+            return await playerModuleSocket.executeAsGM("applyMedicineImmunity", targetActorUuid, immunityData);
+        } catch (error) {
+            console.error("PF2e Awesome Macros For Players | Error applying Medicine immunity as GM:", error);
+            return false;
         }
     };
 

@@ -1,6 +1,8 @@
 # Pf2e Awesome Macros For Players
 
 Changes: \
+12/12/2026 - Version 1.9.0 - Added Treat Wounds & Battle Medicine macro under a new Skill Actions subfolder (supporting DC tiers, Chirurgeon/Natural Medicine alternate skills, Assurance, Risky Surgery, Mortal Healing, Medic Dedication, Forensic Medicine, Continual Recovery, Ward Medic, Godless Healing, Robust Health, PF2e healing DamageRolls, and socketlib immunity tracking). Updated Roll for Random Character to populate PF2e Awesome Variant Rules' Dual Class sheet field (`setSecondaryClass`) whenever `pf2e-awesome-variant-rules` is enabled with Dual Class active, falling back cleanly otherwise. \
+\
 11/27/2026 - Version 1.8.9 - Fix pretty annoying bug for reset movement macro where each player tried to update the token's movement history. \
 \
 11/20/2026 - Version 1.8.7 - Added Hunt Prey macro under the Combat subfolder: uses PF2e's built-in Hunt Prey action and "Effect: Hunt Prey", places a visible "Hunted Prey (<Ranger>)" token indicator on the targeted creature via socketlib (respecting Double Prey / Triple Threat and automatically clearing older marks for that Ranger), and integrated it into Monster Hunter, Hunted Shot, and Twin Takedown. \
