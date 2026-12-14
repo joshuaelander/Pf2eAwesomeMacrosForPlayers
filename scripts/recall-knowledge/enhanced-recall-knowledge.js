@@ -992,12 +992,13 @@ async function createPublicRecallMessage(actorRolls, hasTarget, selectedQuestion
     const askedStr = (!isGM && hasTarget && !selectedQuestion.isAll)
         ? ` — Question: <b>${escapeHtml(selectedQuestion.isOther ? 'Specific Information' : selectedQuestion.label)}</b>`
         : '';
+    const trailingPunctuation = askedStr ? '' : '.';
 
     let publicContent = `<div class="pf2e chat-card"><header class="card-header flexrow"><h4>Recall Knowledge</h4></header><div class="card-content">`;
 
     for (const roll of actorRolls) {
         const topicStr = hasTarget ? `the creature` : `a general topic`;
-        publicContent += `<p style="margin-bottom: 6px;"><b>${escapeHtml(roll.actorName)}</b> tries to recall information about ${topicStr} using their skill in <b>${escapeHtml(roll.skillLabel)}</b>${askedStr}.</p>`;
+        publicContent += `<p style="margin-bottom: 6px;"><b>${escapeHtml(roll.actorName)}</b> tries to recall information about ${topicStr} using their skill in <b>${escapeHtml(roll.skillLabel)}</b>${askedStr}${trailingPunctuation}</p>`;
     }
     publicContent += `</div></div>`;
 
