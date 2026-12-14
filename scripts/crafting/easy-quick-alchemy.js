@@ -934,7 +934,8 @@ function buildDialogShellHtml({
     displayedFormulas,
     quickVialItems,
     savedSortOrder,
-    savedHighestOnly
+    savedHighestOnly,
+    initialBomberType
 }) {
     const countTab = (cat) => {
         if (cat === ALCHEMICAL_CATEGORY.ALL) return displayedFormulas.length + quickVialItems.length;
@@ -980,7 +981,7 @@ function buildDialogShellHtml({
         ? `<div style="display: flex; align-items: center; gap: 4px;">
                <label style="font-weight: bold;">${VERSATILE_VIAL.TEMP_NAME} Type:</label>
                <select id="eqa-bomber-type" style="height: 26px; border: 1px solid #ccc; border-radius: 3px;">
-                   ${renderOptions(BOMBER_DAMAGE_TYPES, VERSATILE_VIAL.DEFAULT_DAMAGE_TYPE)}
+                   ${renderOptions(BOMBER_DAMAGE_TYPES, initialBomberType || VERSATILE_VIAL.DEFAULT_DAMAGE_TYPE)}
                </select>
            </div>`
         : "";
@@ -1140,9 +1141,105 @@ function buildFilteredListHtml({
 }
 
 /**
+ * Finds the Bomber's native PF2e RollOption toggle for altering Versatile Vial damage type
+ * (e.g., "Field Vials — Alter Versatile Vials Damage").
+ */
+function findBomberVialToggle(actor) {
+    if (!actor) return null;
+
+    const rawToggles = actor.synthetics?.toggles;
+    const flatToggles = Array.isArray(rawToggles)
+        ? rawToggles
+        : Object.values(rawToggles ?? {}).flat();
+
+    const isBomberToggle = (label, option, suboptions) => {
+        if (!Array.isArray(suboptions) || suboptions.length === 0) return false;
+        const elementMatches = suboptions.filter(s => BOMBER_DAMAGE_VALUES.has(String(s?.value || "").toLowerCase())).length;
+        if (elementMatches < 2) return false;
+        const text = `${label || ""} ${option || ""}`.toLowerCase();
+        return text.includes("vial") || text.includes("versatile") || text.includes("bomber");
+    };
+
+    for (const toggle of flatToggles) {
+        if (!toggle) continue;
+        if (isBomberToggle(toggle.label, toggle.option, toggle.suboptions)) {
+            return toggle;
+        }
+    }
+
+    // Fallback: inspect Bomber / Field Vials feat RollOption rule elements directly
+    for (const feat of actor.itemTypes?.feat ?? []) {
+        const rules = Array.isArray(feat.system?.rules) ? feat.system.rules : [];
+        for (const rule of rules) {
+            if (rule?.key !== "RollOption" || !rule.toggleable) continue;
+            if (isBomberToggle(`${feat.name} ${rule.label || ""}`, rule.option, rule.suboptions)) {
+                const selection = feat.flags?.pf2e?.rulesSelections?.[rule.option] ?? rule.selection ?? null;
+                return {
+                    domain: rule.domain || "all",
+                    option: rule.option,
+                    itemId: feat.id,
+                    checked: Boolean(rule.value),
+                    suboptions: rule.suboptions.map(s => ({
+                        ...s,
+                        selected: s.value === selection
+                    }))
+                };
+            }
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Reads the character sheet's currently selected Bomber Versatile Vial damage type.
+ */
+function getCurrentBomberDamageType(actor) {
+    const toggle = findBomberVialToggle(actor);
+    if (!toggle || !toggle.checked) return VERSATILE_VIAL.DEFAULT_DAMAGE_TYPE;
+
+    const selected = toggle.suboptions?.find(s => s.selected)?.value?.toLowerCase();
+    if (selected && BOMBER_DAMAGE_VALUES.has(selected)) {
+        return selected;
+    }
+    return VERSATILE_VIAL.DEFAULT_DAMAGE_TYPE;
+}
+
+/**
+ * Synchronizes the character sheet's native PF2e Bomber RollOption toggle with the chosen Quick Vial
+ * damage type so PF2e's own DamageAlteration rule elements apply that type to base + splash damage
+ * instead of overwriting it with whatever was previously selected on the sheet.
+ */
+async function syncBomberVialToggle(actor, desiredDamageType) {
+    if (!actor || typeof actor.toggleRollOption !== "function") return false;
+    const toggle = findBomberVialToggle(actor);
+    if (!toggle) return false;
+
+    const targetType = String(desiredDamageType || VERSATILE_VIAL.DEFAULT_DAMAGE_TYPE).toLowerCase();
+    const matchingSuboption = toggle.suboptions?.find(s => String(s.value || "").toLowerCase() === targetType);
+
+    try {
+        if (matchingSuboption) {
+            await actor.toggleRollOption(toggle.domain, toggle.option, toggle.itemId, true, matchingSuboption.value);
+        } else if (toggle.checked) {
+            // Acid is the base Versatile Vial damage when the Bomber alteration toggle is unchecked
+            await actor.toggleRollOption(toggle.domain, toggle.option, toggle.itemId, false);
+        }
+        return true;
+    } catch (err) {
+        console.warn("PF2e Easy Quick Alchemy | Failed to sync Bomber damage type toggle:", err);
+        return false;
+    }
+}
+
+/**
  * Launches a Quick Vial Bomb Strike using either the actor's Versatile Vial or compendium template.
  */
 async function launchQuickVialBomb({ actor, target, vialState, fields, mapIndex, bomberDamageType }) {
+    if (fields[RESEARCH_FIELD.BOMBER] && bomberDamageType) {
+        await syncBomberVialToggle(actor, bomberDamageType);
+    }
+
     let sourceObj = vialState.vialItem?.toObject();
     if (!sourceObj) {
         const compDoc = await fromUuid(VERSATILE_VIAL.UUID);
@@ -1192,6 +1289,9 @@ export async function executeEasyQuickAlchemy() {
     const highestLevelFormulas = filterHighestLevelFormulas(craftableFormulas);
     const savedSortOrder = getSavedSortOrder();
     const savedHighestOnly = getSavedHighestLevelOnly();
+    const initialBomberType = fields[RESEARCH_FIELD.BOMBER]
+        ? getCurrentBomberDamageType(actor)
+        : VERSATILE_VIAL.DEFAULT_DAMAGE_TYPE;
 
     let activeTab = ALCHEMICAL_CATEGORY.ALL;
     let dialogRef = null;
@@ -1206,7 +1306,8 @@ export async function executeEasyQuickAlchemy() {
         displayedFormulas: savedHighestOnly ? highestLevelFormulas : craftableFormulas,
         quickVialItems,
         savedSortOrder,
-        savedHighestOnly
+        savedHighestOnly,
+        initialBomberType
     });
 
     dialogRef = new Dialog({
@@ -1279,6 +1380,11 @@ export async function executeEasyQuickAlchemy() {
                 }
                 updateTabCounts();
                 renderList();
+            });
+
+            html.find("#eqa-bomber-type").on("change", async function () {
+                const newType = $(this).val() || VERSATILE_VIAL.DEFAULT_DAMAGE_TYPE;
+                await syncBomberVialToggle(actor, newType);
             });
 
             html.on("click", ".eqa-info-link", async function (e) {
